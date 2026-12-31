@@ -2,11 +2,11 @@
 
 Before uploading your ZIP or connecting your GitHub repository to **Vibe96 (`vibe96.com` / `studio.vibe96.com`)**, follow these 4 quick steps so your personal Firebase account stays private and buyers can set up the app cleanly:
 
-## 1. Replace Your Personal Config Before Zipping (For Marketplace Sales)
-- Replace the contents of `firebase-applet-config.json` in your upload ZIP with the blank template from `firebase-applet-config.example.json`.
-- In `lib/firebase.ts` (last line) and `firestore.rules` (`isBootstrappedSuperAdmin()`), replace your personal email with `admin@example.com` (buyers will set their own email via `NEXT_PUBLIC_SUPER_ADMIN_EMAIL` and `firestore.rules`).
+## 1. Clean Marketplace Configuration (Already Sanitized)
+- `firebase-applet-config.json` already contains clean placeholder values, and `.env.example` is the single example environment file (documented in `HowToSetup.md`).
+- `lib/firebase.ts` and `firestore.rules` already use `admin@example.com` as the placeholder Super Admin email (buyers set their own via `NEXT_PUBLIC_SUPER_ADMIN_EMAIL` and `firestore.rules`).
 
-> If you are only hosting the app for **your own clinic** on Vibe96 Studio (not selling the source code), keep your existing `firebase-applet-config.json` and simply add your Vibe96 domain under **Firebase Console → Authentication → Settings → Authorized domains**.
+> For your own live demo on Vercel or Docker, keep the repository clean and configure your real Firebase keys strictly through hosting **Environment Variables** (plus add your live domain under **Firebase Console → Authentication → Settings → Authorized domains**).
 
 ## 2. Exclude Build & Dependency Folders From ZIP
 Do **not** include these folders/files in your upload archive:
