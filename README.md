@@ -37,12 +37,10 @@
 
 ## Quick Setup Guide (5 Minutes)
 
-For full Local/VPS, Vercel, Docker, Firestore index, and CLI seeding instructions, see **`HowToSetup.md`**.
-
 ### 1. Install Dependencies
 
 ```bash
-npm ci
+npm install
 ```
 
 ### 2. Create a Firebase Project
@@ -76,8 +74,8 @@ NEXT_PUBLIC_SUPER_ADMIN_EMAIL="your-admin@example.com"
 
 ### 4. Update Super Admin Email & Deploy Firestore Rules + Indexes
 
-1. Open `firestore.rules` and update the bootstrap Super Admin email inside `isBootstrappedSuperAdmin()` to match your `NEXT_PUBLIC_SUPER_ADMIN_EMAIL`.
-2. Deploy security rules and composite indexes (`database/firestore.indexes.json`) to your Firebase project:
+1. Open `database/firestore.rules` and update the bootstrap Super Admin email inside `isBootstrappedSuperAdmin()` to match your `NEXT_PUBLIC_SUPER_ADMIN_EMAIL`.
+2. Deploy security rules (`database/firestore.rules`) and composite indexes (`database/firestore.indexes.json`) to your Firebase project:
 
 ```bash
 npx firebase login
@@ -89,24 +87,57 @@ npx firebase deploy --only firestore
 
 In **Firebase Console → Authentication → Settings → Authorized domains**, add your production domain (for example, `your-app.vibe96.com` or `your-clinic.vercel.app`) so Google Sign-In works smoothly.
 
-### 6. Run Locally or Build for Production
+### 6. Verify, Build & Run
 
 ```bash
+# Run unit tests & lint
+npm test
+npm run lint
+
 # Development
 npm run dev
 
-# Production build & start
+# Production build & start (standard Node or standalone server)
 npm run build
 npm run start
+# Or standalone output (used by Dockerfile):
+npm run start:standalone
 ```
+
+---
+
+## Firestore NoSQL Data Model & Collections
+
+Pravaclin uses **Cloud Firestore (NoSQL document database)** — there is **no relational `schema.sql`**. Collections are created automatically on first write or via `database/seed/seed-demo.mjs`, and every document shape and write permission is strictly enforced in `database/firestore.rules` with composite indexes in `database/firestore.indexes.json`.
+
+| Collection Path | Key Fields | Access Scope |
+|---|---|---|
+| `users/{uid}` | `uid`, `email`, `displayName`, `preferredTheme`, `createdAt`, `updatedAt` | Owner UID only |
+| `subscriptionPlans/{planId}` | `name`, `priceMonthly`, `currency`, `maxDoctors`, `maxBranches`, `maxPatients`, `active` | Authenticated read; Super Admin write |
+| `staffInvites/{inviteId}` | `organizationId`, `organizationName`, `invitedEmail`, `role`, `inviteCode`, `status`, `authorizedUids` | Invited verified email or org admins |
+| `organizations/{orgId}` | `name`, `slug`, `clinicType`, `ownerUid`, `authorizedUids`, `currency`, `planId`, `subscriptionStatus`, `enableLab`, `enablePharmacy`, `enableInpatient` | `authorizedUids` members |
+| `organizations/{orgId}/members/{uid}` | `uid`, `name`, `email`, `role`, `department`, `branchId`, `status`, `authorizedUids` | Org members read; owner/admin/HR write (anti-escalation guarded) |
+| `organizations/{orgId}/roles/{roleId}` | `name`, `permissions`, `authorizedUids` | Org members read; owner/admin write |
+| `organizations/{orgId}/branches/{branchId}` | `name`, `code`, `address`, `phone`, `status`, `authorizedUids` | Org members |
+| `organizations/{orgId}/patients/{patientId}` | `patientCode`, `name`, `gender`, `dob`, `age`, `bloodGroup`, `phone`, `allergies`, `medicalHistory`, `patientAuthUid`, `status`, `authorizedUids` | Org members + linked patient read |
+| `organizations/{orgId}/doctors/{doctorId}` | `doctorCode`, `name`, `specialization`, `discipline`, `qualifications`, `registrationNumber`, `consultationFee`, `followUpFee`, `availableDays`, `status` | Org members |
+| `organizations/{orgId}/appointments/{aptId}` | `appointmentCode`, `queueToken`, `patientId`, `doctorId`, `date`, `timeSlot`, `type`, `status`, `consultationFee`, `paymentStatus`, `authorizedUids` | Org members + linked patient read |
+| `organizations/{orgId}/prescriptions/{rxId}` | `rxNumber`, `patientId`, `doctorId`, `templateType`, `vitals`, `diagnosis`, `medicines`, `digitalSignature`, `status` (`draft`/`finalized`) | Finalized records locked against clinical edits |
+| `organizations/{orgId}/labTests/{testId}` | `testCode`, `name`, `category`, `sampleType`, `price`, `normalRange`, `unit`, `active` | Org members |
+| `organizations/{orgId}/labOrders/{orderId}` | `orderNumber`, `patientId`, `doctorId`, `tests`, `status` (`ordered`→`verified`→`delivered`), `verifiedBy` | Verified/delivered results locked |
+| `organizations/{orgId}/invoices/{invoiceId}` | `invoiceNumber`, `patientId`, `items`, `subtotal`, `discount`, `taxRate`, `taxAmount`, `totalAmount`, `paidAmount`, `dueAmount`, `status`, `payments` | Org members + linked patient read |
+| `organizations/{orgId}/expenses/{expenseId}` | `title`, `category`, `amount`, `expenseDate`, `paymentMethod`, `vendorName` | Org finance/admin |
+| `organizations/{orgId}/pharmacyInventory/{itemId}` | `brandName`, `genericName`, `manufacturer`, `batchNumber`, `barcode`, `purchasePrice`, `sellingPrice`, `stockQty`, `reorderLevel`, `expiryDate` | Org staff + atomic batch POS deduction |
+| `organizations/{orgId}/beds/{bedId}` | `wardName`, `bedNumber`, `bedType`, `dailyRate`, `status`, `patientId`, `nursingNotes` | Org clinical staff |
+| `organizations/{orgId}/auditLogs/{logId}` | `actorUid`, `actorName`, `actorRole`, `action`, `module`, `summary`, `targetId`, `createdAt` | Strictly append-only (`update`/`delete` denied) |
 
 ---
 
 ## Security Architecture
 
-- **Tenant Isolation:** Every organization record is scoped to `organizations/{orgId}/...` with `authorizedUids` verification in `firestore.rules`.
+- **Tenant Isolation:** Every organization record is scoped to `organizations/{orgId}/...` with `authorizedUids` verification and zero `get()` inside `allow list` in `database/firestore.rules`.
 - **Zero-Trust Staff Invites:** Staff join clinics via email-verified invitations matched against `request.auth.token.email` using atomic Firestore batches.
 - **Clinical Immutability:** Finalized prescriptions and verified lab results are locked against unauthorized clinical tampering, and audit logs are strictly append-only.
-- **HTTP Headers:** `next.config.ts` ships with `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Strict-Transport-Security`.
+- **HTTP Headers & Middleware:** Both `middleware.ts` and `next.config.ts` enforce `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Strict-Transport-Security`, plus `/api/health` for container health probes.
 
-> **Note:** Review `firestore.rules` and configure your regional privacy/healthcare compliance controls before operating with live patient data at scale.
+> **Note:** Review `database/firestore.rules` and configure your regional privacy/healthcare compliance controls before operating with live patient data at scale.

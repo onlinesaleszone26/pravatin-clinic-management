@@ -54,7 +54,7 @@ Copy `.env.example` to `.env.local` for local development (or configure these va
 
 ## 3. Deploy Firestore Security Rules & Composite Indexes
 
-1. Open `firestore.rules` and update the bootstrap Super Admin email inside `isBootstrappedSuperAdmin()` (around line 60) to match your `NEXT_PUBLIC_SUPER_ADMIN_EMAIL`:
+1. Open `database/firestore.rules` and update the bootstrap Super Admin email inside `isBootstrappedSuperAdmin()` (around line 60) to match your `NEXT_PUBLIC_SUPER_ADMIN_EMAIL`:
    ```txt
    function isBootstrappedSuperAdmin() {
      return isVerified() && request.auth.token.email == 'your-admin@yourdomain.com';
@@ -65,7 +65,7 @@ Copy `.env.example` to `.env.local` for local development (or configure these va
    npx firebase login
    npx firebase use --add
    ```
-3. Deploy both **security rules** (`firestore.rules`) and **composite indexes** (`database/firestore.indexes.json`) in one command (wired in `firebase.json`):
+3. Deploy both **security rules** (`database/firestore.rules`) and **composite indexes** (`database/firestore.indexes.json`) in one command (wired in `firebase.json`):
    ```bash
    npx firebase deploy --only firestore
    ```
@@ -91,8 +91,10 @@ cp .env.example .env.local
 # Fill in production values inside .env.local
 npm run build
 npm run start
+# Or run the standalone Next.js server directly:
+npm run start:standalone
 ```
-- The server listens on port `3000` (`PORT=3000` can be overridden via environment variable).
+- The server listens on port `3000` (`PORT=3000` can be overridden via environment variable) and exposes `GET /api/health` for uptime checks.
 - Put **Nginx** or **Caddy** in front of `127.0.0.1:3000` with HTTPS enabled, and add your domain to Firebase **Authorized domains**.
 
 ---
@@ -106,16 +108,22 @@ npm run start
 4. Add your assigned `*.vercel.app` domain in **Firebase Console → Authentication → Settings → Authorized domains**.
 
 ### Option B2: Deploy with Docker & Docker Compose
-`next.config.ts` is pre-configured with `output: 'standalone'` for minimal container images.
+`next.config.ts` is pre-configured with `output: 'standalone'`, so the container runs `node server.js` directly and probes `/api/health`.
+
+> **Important:** `.env.local` **must exist with real `NEXT_PUBLIC_FIREBASE_*` values before running `docker compose build`**, because Next.js embeds public client environment variables at build time.
 
 ```bash
 cp .env.example .env.local
-# Fill in your NEXT_PUBLIC_FIREBASE_* values in .env.local
-docker compose up -d --build
+# Fill in all NEXT_PUBLIC_FIREBASE_* values in .env.local
+docker compose --env-file .env.local up -d --build
 ```
-The containerized app will be live on `http://localhost:3000` (with built-in healthchecks and automatic restart).
+The containerized app will be live on `http://localhost:3000`.
 
-> **Build-time Note:** Because `NEXT_PUBLIC_*` values are embedded into the Next.js client bundle during `next build`, Docker Compose passes them as build arguments automatically from `.env.local`.
+### Optional Local Firebase Emulator Suite (Docker)
+To run local Auth (`9099`), Firestore (`8080`), and Emulator UI (`4000`) with `database/firestore.rules` and `database/firestore.indexes.json`:
+```bash
+docker compose --env-file .env.local --profile emulator up
+```
 
 ---
 
@@ -129,12 +137,13 @@ You have **two ways** to populate a clean clinic with sample doctors, patients, 
 3. On the empty **Dashboard**, click **Load Sample Clinic Data** to instantly populate realistic clinical records scoped strictly to your clinic.
 
 ### Method 2 — CLI Seed Script (`database/seed/`)
-To provision a complete demo tenant, subscription plans, and clinical records directly from the command line:
+To provision a complete demo tenant, subscription plans, and clinical records directly from the command line (`ALLOW_SEED=true` safety guard is required so production databases are never seeded by accident):
 ```bash
 # Install firebase-admin once if running CLI seeder locally
 npm install --no-save firebase-admin
 
 # Point to your Firebase Admin service account JSON (download from Project Settings -> Service Accounts)
+export ALLOW_SEED="true"
 export FIREBASE_SERVICE_ACCOUNT_PATH="./service-account.json"
 export DEMO_OWNER_UID="your-firebase-auth-uid"
 export DEMO_OWNER_EMAIL="admin@yourdomain.com"
@@ -144,7 +153,7 @@ node database/seed/seed-demo.mjs
 See `database/seed/README.md` for full CLI flags and cleanup instructions.
 
 ### First Super Admin Login
-- Sign in with the exact verified email configured in `NEXT_PUBLIC_SUPER_ADMIN_EMAIL` and `firestore.rules`.
+- Sign in with the exact verified email configured in `NEXT_PUBLIC_SUPER_ADMIN_EMAIL` and `database/firestore.rules`.
 - You will see the **Super Admin** navigation entry in the sidebar for managing tenant organizations, subscription plans, and global platform settings.
 
 ---
@@ -159,6 +168,7 @@ Rebrand Pravaclin for your own SaaS business in under 5 minutes:
 4. **Default Currency & Clinic Info:** Clinic owners can configure clinic name, address, phone, tagline, currency (`USD`, `EUR`, `BDT`), prescription print footer, and optional modules (Pharmacy / Inpatient Beds) directly inside **Clinic Settings** without touching code.
 5. **Verify Before Release:**
    ```bash
+   npm test
    npm run lint
    npm run build
    ```
